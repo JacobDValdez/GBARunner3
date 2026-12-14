@@ -356,6 +356,36 @@ static void setupEWramDataCache()
     mpu_setRegionDataBufferability(MPU_REGION_GBA_EWRAM, false);
 }
 
+static void setupExtendedSdCache()
+{
+    const auto& runSettings = gAppSettingsService.GetAppSettings().runSettings;
+    if (!runSettings.enableDsiExtendedSdCache || !Environment::IsDsiMode())
+    {
+        return;
+    }
+
+    // Code cannot be executed from the extended cache blocks, so the extended cache
+    // can only be used when the JIT is not active.
+    bool isJitActive = runSettings.enableJit
+        && !(runSettings.jitPatchAddresses && runSettings.jitPatchAddressCount > 0);
+    if (isJitActive)
+    {
+        gLogger->Log(LogLevel::Debug, "Extended sd cache not enabled, because the JIT is active\n");
+        return;
+    }
+
+    // SCFG_EXT9 bits 14-15: main memory limit (2 = 16 MB, 3 = 32 MB)
+    u32 mainMemoryLimit = ((*(vu32*)0x04004008) >> 14) & 3;
+    if (mainMemoryLimit < 2)
+    {
+        gLogger->Log(LogLevel::Debug, "Extended sd cache not enabled, because there is no 16 MB main memory\n");
+        return;
+    }
+
+    sdc_enableExtendedCache(SDC_EXT_MAX_BLOCK_COUNT);
+    gLogger->Log(LogLevel::Debug, "Extended sd cache enabled\n");
+}
+
 static void setupArm9Clock()
 {
     if (Environment::IsDsiMode())
@@ -517,6 +547,7 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
     memu_initializeArmDispatchTable();
     vm_initializeUndefinedArmTable();
     setupJit();
+    setupExtendedSdCache();
     dma_init();
     gbas_init();
     dc_flushRange((void*)ROM_LINEAR_DS_ADDRESS, ROM_LINEAR_SIZE);

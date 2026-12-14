@@ -9,6 +9,7 @@
             "0x0800020C",
             "0x08000218",
             "0x08000228"
-        ]
+        ],
+        "enableDsiExtendedSdCache": true
     }
 }

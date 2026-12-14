@@ -22,12 +22,58 @@ void* sdc_romBlockToCacheBlock[SDC_ROM_BLOCK_COUNT];
 /// @brief Random generator state for random cache replacement.
 static u32 sRandomState;
 
-/// @brief Maps sd cache blocks to rom blocks.
-static u16 sCacheBlockToRomBlock[SDC_BLOCK_COUNT];
-
-/// @brief The number of usable blocks in the cache. This can be less than the
+/// @brief The number of usable blocks in the regular cache. This can be less than the
 ///        total number of cache blocks when some blocks are permanently loaded.
 static u32 sBlockCount;
+
+/// @brief Maps sd cache blocks to rom blocks.
+///        Indices below SDC_BLOCK_COUNT are regular cache blocks,
+///        indices from SDC_BLOCK_COUNT on are extended (DSi) cache blocks.
+[[gnu::section(".ewram.bss")]]
+static u16 sCacheBlockToRomBlock[SDC_BLOCK_COUNT + SDC_EXT_MAX_BLOCK_COUNT];
+
+/// @brief The number of extended cache blocks in use. Zero when the extended cache is disabled.
+static u32 sExtBlockCount;
+
+/// @brief Returns a pointer to the data of the given cache block.
+static inline u8* getCacheBlockData(u32 cacheBlock)
+{
+    if (cacheBlock < SDC_BLOCK_COUNT)
+    {
+        return &sdc_cache[cacheBlock][0];
+    }
+
+    return (u8*)(SDC_EXT_BASE_ADDRESS + (cacheBlock - SDC_BLOCK_COUNT) * SDC_BLOCK_SIZE);
+}
+
+/// @brief Checks whether the given pointer lies in the regular (non-extended) cache.
+static inline bool isRegularCachePointer(const void* data)
+{
+    return (u32)data >= (u32)&sdc_cache[0][0] && (u32)data < (u32)&sdc_cache[SDC_BLOCK_COUNT][0];
+}
+
+/// @brief Returns the index of the cache block the given pointer lies in.
+static inline u32 getCacheBlockIndex(const void* data)
+{
+    if (isRegularCachePointer(data))
+    {
+        return ((u32)data - (u32)&sdc_cache[0][0]) / SDC_BLOCK_SIZE;
+    }
+
+    return SDC_BLOCK_COUNT + ((u32)data - SDC_EXT_BASE_ADDRESS) / SDC_BLOCK_SIZE;
+}
+
+/// @brief Converts an ordinal in the range of replaceable blocks to a cache block index.
+static inline u32 replaceableOrdinalToCacheBlock(u32 ordinal)
+{
+    if (ordinal < sBlockCount)
+    {
+        return ordinal;
+    }
+
+    return ordinal - sBlockCount + SDC_BLOCK_COUNT;
+}
+
 
 static u32 sTabuLevel;
 static u32 sTabuBlocks[2];
@@ -43,7 +89,7 @@ extern FIL gFile;
 static u32 getBlockToReplace(void)
 {
     sRandomState = sRandomState * 1566083941u + 2531011u;
-    u32 maxPlusOne = sBlockCount;
+    u32 maxPlusOne = sBlockCount + sExtBlockCount;
     if (sTabuBlocks[0] != SDC_BLOCK_INVALID)
     {
         maxPlusOne--;
@@ -52,14 +98,14 @@ static u32 getBlockToReplace(void)
     {
         maxPlusOne--;
     }
-    u32 block = ((sRandomState >> 16) * maxPlusOne) >> 16;
+    u32 block = replaceableOrdinalToCacheBlock(((sRandomState >> 16) * maxPlusOne) >> 16);
     if (block == sTabuBlocks[0])
     {
-        block = maxPlusOne;
+        block = replaceableOrdinalToCacheBlock(maxPlusOne);
     }
     else if (sTabuLevel > 0 && block == sTabuBlocks[1])
     {
-        block = maxPlusOne + 1;
+        block = replaceableOrdinalToCacheBlock(maxPlusOne + 1);
     }
 
     return block;
@@ -73,7 +119,7 @@ static bool isCurrentlyFetching(void)
 static void finishFetch()
 {
     sCacheBlockToRomBlock[sCurrentFetch.cacheBlock] = sCurrentFetch.romBlock;
-    sdc_romBlockToCacheBlock[sCurrentFetch.romBlock] = &sdc_cache[sCurrentFetch.cacheBlock][0];
+    sdc_romBlockToCacheBlock[sCurrentFetch.romBlock] = getCacheBlockData(sCurrentFetch.cacheBlock);
     sCurrentFetch.romBlock = SDC_ROM_BLOCK_INVALID;
     sCurrentFetch.cacheBlock = SDC_BLOCK_INVALID;
     dc_drainWriteBuffer();
@@ -114,7 +160,7 @@ static void fillOutOfBoundsCacheBlock(u32 romBlock, u32 cacheBlock)
     u32 powerOf2RomSize = romSize < 0x100000 ? 0x100000 : (1 << (32 - __builtin_clz(romSize - 1)));
     if (romBlock * SDC_BLOCK_SIZE < powerOf2RomSize)
     {
-        memset(&sdc_cache[cacheBlock][0], 0xFF, SDC_BLOCK_SIZE);
+        memset(getCacheBlockData(cacheBlock), 0xFF, SDC_BLOCK_SIZE);
     }
     else
     {
@@ -122,12 +168,12 @@ static void fillOutOfBoundsCacheBlock(u32 romBlock, u32 cacheBlock)
         {
             u32 address = romBlock * SDC_BLOCK_SIZE + i;
             u32 oobValue = (address >> 1) & 0xFFFF;
-            *(u32 *)&sdc_cache[cacheBlock][i] = oobValue | ((oobValue + 1) << 16);
+            *(u32 *)(getCacheBlockData(cacheBlock) + i) = oobValue | ((oobValue + 1) << 16);
         }
     }
 
     sCacheBlockToRomBlock[cacheBlock] = romBlock;
-    sdc_romBlockToCacheBlock[romBlock] = &sdc_cache[cacheBlock][0];
+    sdc_romBlockToCacheBlock[romBlock] = getCacheBlockData(cacheBlock);
     dc_drainWriteBuffer();
 }
 
@@ -186,7 +232,7 @@ static void* loadRomBlock(u32 romBlock, u32 cacheBlock)
     {
         fs_readCacheAlignedSectorsAsync(
             gFile.obj.fs->pdrv == DEV_FAT ? FS_DEVICE_DLDI : FS_DEVICE_DSI_SD,
-            &sdc_cache[cacheBlock][0], sector,
+            getCacheBlockData(cacheBlock), sector,
             SDC_BLOCK_SIZE / 512, &waitToken);
         sCurrentFetch.romBlock = romBlock;
         sCurrentFetch.cacheBlock = cacheBlock;
@@ -219,7 +265,7 @@ static void* loadRomBlock(u32 romBlock, u32 cacheBlock)
         sTabuLevel--;
     }
 
-    return &sdc_cache[cacheBlock][0];
+    return getCacheBlockData(cacheBlock);
 }
 
 extern void logAddress(u32 address);
@@ -239,13 +285,13 @@ void* sdc_loadRomBlockForPatching(u32 romAddress)
     u32 romBlock = ((romAddress << 7) >> 7) / SDC_BLOCK_SIZE;
     void* data = sdc_romBlockToCacheBlock[romBlock];
     // if not loaded at all yet, or not permanent
-    if (!data || (u32)data < (u32)&sdc_cache[sBlockCount][0])
+    if (!data || !isRegularCachePointer(data) || (u32)data < (u32)&sdc_cache[sBlockCount][0])
     {
         if (data)
         {
             // if already loaded, but not permanent, invalidate block
             sdc_romBlockToCacheBlock[romBlock] = NULL;
-            sCacheBlockToRomBlock[((u32)data - (u32)&sdc_cache[0][0]) / SDC_BLOCK_SIZE] = SDC_ROM_BLOCK_INVALID;
+            sCacheBlockToRomBlock[getCacheBlockIndex(data)] = SDC_ROM_BLOCK_INVALID;
         }
 
         data = loadRomBlock(romBlock, --sBlockCount);
@@ -257,11 +303,12 @@ void sdc_init(void)
 {
     sRandomState = 0xA512ED48; // initial random seed
     sBlockCount = SDC_BLOCK_COUNT;
+    sExtBlockCount = 0;
     for (u32 i = 0; i < SDC_ROM_BLOCK_COUNT; i++)
     {
         sdc_romBlockToCacheBlock[i] = NULL;
     }
-    for (u32 i = 0; i < SDC_BLOCK_COUNT; i++)
+    for (u32 i = 0; i < SDC_BLOCK_COUNT + SDC_EXT_MAX_BLOCK_COUNT; i++)
     {
         sCacheBlockToRomBlock[i] = SDC_ROM_BLOCK_INVALID;
     }
@@ -282,4 +329,14 @@ void sdc_init(void)
         logAddress(0xDEADBEEF);
         logAddress(result);
     }
+}
+
+void sdc_enableExtendedCache(u32 blockCount)
+{
+    if (blockCount > SDC_EXT_MAX_BLOCK_COUNT)
+    {
+        blockCount = SDC_EXT_MAX_BLOCK_COUNT;
+    }
+
+    sExtBlockCount = blockCount;
 }

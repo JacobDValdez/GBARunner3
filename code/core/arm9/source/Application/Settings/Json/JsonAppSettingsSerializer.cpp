@@ -30,6 +30,7 @@
 #define KEY_RUN_SETTINGS_ARM9_CLOCK_SPEED                   "forceDSModeArm9Clock"
 #define KEY_RUN_SETTINGS_SELF_MODIFYING_PATCH_ADDRESSES     "selfModifyingPatchAddresses"
 #define KEY_RUN_SETTINGS_SKIP_BIOS_INTRO                    "skipBiosIntro"
+#define KEY_RUN_SETTINGS_ENABLE_DSI_EXTENDED_SD_CACHE       "enableDsiExtendedSdCache"
 
 #define KEY_GAME_SETTINGS                           "gameSettings"
 #define KEY_GAME_SETTINGS_SAVE_TYPE                 "saveType"
@@ -243,6 +244,7 @@ static void readRunSettings(const JsonObjectConst& json, RunSettings& runSetting
     readBoolSetting(json[KEY_RUN_SETTINGS_ARM9_CLOCK_SPEED], runSettings.forceDSModeArm9ClockSpeed);
     tryParseSelfModifyingPatchAddresses(json[KEY_RUN_SETTINGS_SELF_MODIFYING_PATCH_ADDRESSES], runSettings);
     readBoolSetting(json[KEY_RUN_SETTINGS_SKIP_BIOS_INTRO], runSettings.skipBiosIntro);
+    readBoolSetting(json[KEY_RUN_SETTINGS_ENABLE_DSI_EXTENDED_SD_CACHE], runSettings.enableDsiExtendedSdCache);
 }
 
 static void readGameSettings(const JsonObjectConst& json, GameSettings& gameSettings)

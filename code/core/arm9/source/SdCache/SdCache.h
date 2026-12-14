@@ -63,6 +63,12 @@ static inline void sdc_setIrqForbiddenReplacementRange(u32 romAddress, u32 lengt
 /// @brief Initializes the sd cache.
 void sdc_init(void);
 
+/// @brief Adds blocks in the additional main memory of the DSi to the sd cache.
+///        Must only be used in DSi mode with 16 MB of main memory and with the JIT disabled,
+///        because code cannot be executed from the extended blocks.
+/// @param blockCount The number of extended blocks to use. Clamped to SDC_EXT_MAX_BLOCK_COUNT.
+void sdc_enableExtendedCache(u32 blockCount);
+
 #ifdef __cplusplus
 }
 #endif

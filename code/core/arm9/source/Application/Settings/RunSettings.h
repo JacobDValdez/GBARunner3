@@ -37,4 +37,9 @@ public:
 
     /// @brief Specifies whether the bios boot animation should be skipped.
     bool16 skipBiosIntro = false;
+
+    /// @brief Specifies whether the additional main memory of the DSi should be used to enlarge the sd cache.
+    ///        Only has effect in DSi mode with 16 MB of main memory and when the JIT is not active
+    ///        (jit disabled or manual jit patches in use). Experimental.
+    bool16 enableDsiExtendedSdCache = false;
 };
