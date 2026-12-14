@@ -93,6 +93,22 @@ static inline int getDstStep(u32 control)
     return dma_stepTable[(control >> GBA_DMA_CONTROL_DST_STEP_SHIFT) & GBA_DMA_CONTROL_DST_STEP_MASK];
 }
 
+/// @brief The last visible scanline for which a hblank dma was performed for each channel,
+///        or -1 when no hblank dma was done yet in the current frame since the channel was started.
+static s16 sHBlankDmaLastLine[4];
+
+/// @brief Gets the scanline of which the hblank is, or was last, active.
+/// @return The scanline (-1 to 159), or 160 or higher when in vblank.
+static inline int getHBlankDmaLine(void)
+{
+    u32 vcount = *(vu16*)0x04000006;
+    if (vcount >= 160)
+        return vcount;
+    // when the hblank flag is not set, the hblank irq is being handled late,
+    // and it was the hblank of the previous line that requested it
+    return (*(vu16*)0x04000004 & 2) ? (int)vcount : (int)vcount - 1;
+}
+
 ITCM_CODE void dma_dmaTransfer(int channel)
 {
     GbaDmaChannel* dmaIoBase = (GbaDmaChannel*)&emu_ioRegisters[GBA_REG_OFFS_DMA0SAD + channel * 0xC];
@@ -106,9 +122,33 @@ ITCM_CODE void dma_dmaTransfer(int channel)
     else
         byteCount = count << 1;
     int srcStep = getSrcStep(control);
+    int dstStep = getDstStep(control);
+    if (dma_state.dmaFlags & DMA_FLAG_HBLANK(channel))
+    {
+        // Hblank irqs can get lost when irqs were disabled for longer than a scanline.
+        // Without correction all following lines of the frame would get the data of an earlier line.
+        int line = getHBlankDmaLine();
+        if (line < 0)
+            return;
+        if (line < 160)
+        {
+            int lastLine = sHBlankDmaLastLine[channel];
+            int skipped = 0;
+            if (line > lastLine)
+                skipped = line - lastLine - 1;
+            else if (line < lastLine)
+                skipped = (159 - lastLine) + line;
+            if (skipped > 0)
+            {
+                dma_state.channels[channel].curSrc += srcStep * byteCount * skipped;
+                if (((control >> GBA_DMA_CONTROL_DST_STEP_SHIFT) & GBA_DMA_CONTROL_DST_STEP_MASK) != GBA_DMA_CONTROL_DST_STEP_RELOAD)
+                    dma_state.channels[channel].curDst += dstStep * byteCount * skipped;
+            }
+            sHBlankDmaLastLine[channel] = line;
+        }
+    }
     u32 src = dma_state.channels[channel].curSrc;
     dma_state.channels[channel].curSrc += srcStep * byteCount;
-    int dstStep = getDstStep(control);
     u32 dst;
     if (((control >> GBA_DMA_CONTROL_DST_STEP_SHIFT) & GBA_DMA_CONTROL_DST_STEP_MASK) != GBA_DMA_CONTROL_DST_STEP_RELOAD)
     {
@@ -397,6 +437,8 @@ ITCM_CODE static void dmaStartHBlank(int channel, GbaDmaChannel* dmaIoBase, u32 
     gfx_setHBlankIrqEnabled(true);
     dma_state.channels[channel].curSrc = src;
     dma_state.channels[channel].curDst = dmaIoBase->dst;
+    int line = getHBlankDmaLine();
+    sHBlankDmaLastLine[channel] = line >= 160 ? -1 : line;
     emu_hblankDmaSkipInstruction = hblankDmaSkipDuringVblankInstruction;
     emu_hblankDmaJumpInstructions[channel] = hblankDmaJumpInstructions[channel];
 }
