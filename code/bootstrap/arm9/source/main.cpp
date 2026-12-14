@@ -6,8 +6,7 @@
 #include <libtwl/ipc/ipcFifoSystem.h>
 #include "gbarunner9_bin.h"
 #include "three.h"
-#include "threeGlow.h"
-#include "splashBg.h"
+#include "gptTitle.h"
 #include "runner.h"
 #include "../../../core/common/IpcChannels.h"
 #include "../../../core/common/FsIpcCommand.h"
@@ -62,12 +61,10 @@ static void loadSplashScreen()
     mem_setVramFMapping(MEM_VRAM_FG_MAIN_OBJ_00000);
     mem_setVramGMapping(MEM_VRAM_FG_MAIN_OBJ_04000);
 
-    dmaCopy(splashBgTiles, (void*)0x06000000, splashBgTilesLen);
-    dmaCopy(splashBgMap, (void*)0x06001000, splashBgMapLen);
-    dmaCopy(splashBgPal, (void*)0x05000000, splashBgPalLen);
-    dmaCopy(threeGlowTiles, (void*)0x06004000, threeGlowTilesLen);
-    dmaCopy(threeGlowMap, (void*)0x06001800, threeGlowMapLen);
-    dmaCopy(threeGlowPal, (void*)0x05000020, threeGlowPalLen);
+    static_assert(gptTitleTilesLen <= 0x3000, "Title tiles overlap map");
+    dmaCopy(gptTitleTiles, (void*)0x06000000, gptTitleTilesLen);
+    dmaCopy(gptTitleMap, (void*)0x06003000, gptTitleMapLen);
+    dmaCopy(gptTitlePal, (void*)0x05000000, gptTitlePalLen);
     dmaCopy(threeTiles, (void*)0x06400000, threeTilesLen);
     dmaCopy(runnerTiles, (void*)(0x06400000 + threeTilesLen), runnerTilesLen);
     dmaCopy(threePal, (void*)0x05000200, threePalLen);

@@ -35,6 +35,11 @@ static u16 sCacheBlockToRomBlock[SDC_BLOCK_COUNT + SDC_EXT_MAX_BLOCK_COUNT];
 /// @brief The number of extended cache blocks in use. Zero when the extended cache is disabled.
 static u32 sExtBlockCount;
 
+// Fill unused slots before replacing any resident asset. Separate cursors
+// keep the extended pool independent of the permanent patch area.
+static u32 sNextRegularBlock;
+static u32 sNextExtendedBlock;
+
 /// @brief Returns a pointer to the data of the given cache block.
 static inline u8* getCacheBlockData(u32 cacheBlock)
 {
@@ -88,26 +93,26 @@ extern FIL gFile;
 /// @return The index of the cache block to replace.
 static u32 getBlockToReplace(void)
 {
-    sRandomState = sRandomState * 1566083941u + 2531011u;
-    u32 maxPlusOne = sBlockCount + sExtBlockCount;
-    if (sTabuBlocks[0] != SDC_BLOCK_INVALID)
+    if (sNextRegularBlock < sBlockCount)
     {
-        maxPlusOne--;
+        return sNextRegularBlock++;
     }
-    if (sTabuLevel > 0 && sTabuBlocks[1] != SDC_BLOCK_INVALID)
+    if (sNextExtendedBlock < sExtBlockCount)
     {
-        maxPlusOne--;
-    }
-    u32 block = replaceableOrdinalToCacheBlock(((sRandomState >> 16) * maxPlusOne) >> 16);
-    if (block == sTabuBlocks[0])
-    {
-        block = replaceableOrdinalToCacheBlock(maxPlusOne);
-    }
-    else if (sTabuLevel > 0 && block == sTabuBlocks[1])
-    {
-        block = replaceableOrdinalToCacheBlock(maxPlusOne + 1);
+        return SDC_BLOCK_COUNT + sNextExtendedBlock++;
     }
 
+    // Once full, retain random replacement, but never remap a collision
+    // onto another block still in use by an interrupted read.
+    u32 capacity = sBlockCount + sExtBlockCount;
+    u32 block;
+    do
+    {
+        sRandomState = sRandomState * 1566083941u + 2531011u;
+        u32 ordinal = ((sRandomState >> 16) * capacity) >> 16;
+        block = replaceableOrdinalToCacheBlock(ordinal);
+    } while ((sTabuLevel >= 1 && block == sTabuBlocks[0]) ||
+             (sTabuLevel >= 2 && block == sTabuBlocks[1]));
     return block;
 }
 
@@ -135,6 +140,10 @@ static u32 getSdSectorOfRomBlock(u32 romBlock)
 
     FATFS* fs = gFile.obj.fs;
     u32* tbl = gFile.cltbl + 1;
+    if (tbl[2] == 0)
+    {
+        return fs->database + (tbl[1] - 2) * fs->csize + (romOffset >> 9);
+    }
     u32 csect = (UINT)(romOffset / 512 & (fs->csize - 1));
     u32 cshift = __builtin_ctz(fs->csize) + 9;
     u32 cl = (DWORD)(romOffset >> cshift);
@@ -304,6 +313,8 @@ void sdc_init(void)
     sRandomState = 0xA512ED48; // initial random seed
     sBlockCount = SDC_BLOCK_COUNT;
     sExtBlockCount = 0;
+    sNextRegularBlock = 0;
+    sNextExtendedBlock = 0;
     for (u32 i = 0; i < SDC_ROM_BLOCK_COUNT; i++)
     {
         sdc_romBlockToCacheBlock[i] = NULL;

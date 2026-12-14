@@ -12,6 +12,5 @@ public:
 private:
     int _frame = 0;
     OamManager _mainOamManager;
-    Animator<int> _gbarunnerTextAnimator;
-    Animator<int> _threeGlowAnimator;
+    Animator<int> _titleReveal;
 };

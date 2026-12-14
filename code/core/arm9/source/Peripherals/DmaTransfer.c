@@ -303,10 +303,13 @@ static inline void dma_immTransferRomSrc(u32 src, u32 dst, u32 byteCount, bool d
         u32 remainingInBlock = SDC_BLOCK_SIZE - offset;
         if (remainingInBlock > byteCount)
             remainingInBlock = byteCount;
-        if (dma32)
-            mem_copy32((const u8*)cacheBlock + offset, dstPtr, remainingInBlock);
+        const u8* source = (const u8*)cacheBlock + offset;
+        // Only promote aligned RAM/VRAM copies on the existing fast path.
+        // Peripheral accesses and unaligned tails keep their original width.
+        if (dma32 || (((u32)source | (u32)dstPtr | remainingInBlock) & 3) == 0)
+            mem_copy32(source, dstPtr, remainingInBlock);
         else
-            mem_copy16((const u8*)cacheBlock + offset, dstPtr, remainingInBlock);
+            mem_copy16(source, dstPtr, remainingInBlock);
         src += remainingInBlock;
         dstPtr += remainingInBlock;
         byteCount -= remainingInBlock;
