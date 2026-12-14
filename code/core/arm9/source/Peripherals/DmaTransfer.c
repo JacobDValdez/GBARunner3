@@ -359,11 +359,38 @@ ITCM_CODE static void dmaStop(int channel, GbaDmaChannel* dmaIoBase)
     }
 }
 
+/// @brief Loads the rom blocks a hblank dma will read during the coming frame into the sd cache.
+///        Without this, the first read of a block happens inside the hblank irq, and the sd read
+///        takes many scanlines, which makes the transfers of those lines late or lost.
+static void preloadHBlankDmaRomSource(const GbaDmaChannel* dmaIoBase, u32 control)
+{
+    u32 src = dmaIoBase->src;
+    if (src < 0x08000000 || src >= 0x0E000000)
+        return;
+    u32 count = dmaIoBase->count;
+    if (count == 0)
+        count = 0x10000;
+    u32 byteCount = (control & GBA_DMA_CONTROL_32BIT) ? (count << 2) : (count << 1);
+    u32 length = byteCount * 160;
+    if (length > 16 * SDC_BLOCK_SIZE)
+        length = 16 * SDC_BLOCK_SIZE;
+    u32 end = src + length;
+    if (end > 0x0E000000)
+        end = 0x0E000000;
+    bool irqYieldingState = vm_disableIrqYielding();
+    for (u32 address = src & ~SDC_BLOCK_MASK; address < end; address += SDC_BLOCK_SIZE)
+    {
+        sdc_getRomBlock(address);
+    }
+    vm_restoreIrqYielding(irqYieldingState);
+}
+
 ITCM_CODE static void dmaStartHBlank(int channel, GbaDmaChannel* dmaIoBase, u32 value)
 {
     u32 src = dmaIoBase->src;
     if ((src >= ROM_LINEAR_DS_ADDRESS && src < ROM_LINEAR_END_DS_ADDRESS))
         return;
+    preloadHBlankDmaRomSource(dmaIoBase, value);
     dmaIoBase->control = value;
     dma_state.dmaFlags |= DMA_FLAG_HBLANK(channel);
     vm_forcedIrqMask |= 1 << 1; // hblank irq
