@@ -12,6 +12,7 @@
 #include "GbaDma.h"
 #include "MemoryEmulator/RomDefs.h"
 #include "DmaTransfer.h"
+#include "Cpsr.h"
 
 DTCM_DATA dma_state_t dma_state;
 
@@ -133,6 +134,8 @@ ITCM_CODE void dma_dmaTransfer(int channel)
         if (line < 160)
         {
             int lastLine = sHBlankDmaLastLine[channel];
+            if (line == lastLine)
+                return; // already done for this line, for example by dma_pollHBlankDma
             int skipped = 0;
             if (line > lastLine)
                 skipped = line - lastLine - 1;
@@ -220,6 +223,28 @@ void dma_init(void)
     // Initially no sound dma is enabled. Replace the instructions with nops.
     emu_soundDma1JumpInstruction = 0;
     emu_soundDma2JumpInstruction = 0;
+}
+
+void dma_pollHBlankDma(void)
+{
+    u32 flags = dma_state.dmaFlags & DMA_FLAG_HBLANK_MASK;
+    if (!flags)
+        return;
+    if ((arm_getCpsr() & 0x1F) == 0x12)
+        return; // in irq mode a dma transfer may already be in progress
+    u32 vcount = *(vu16*)0x04000006;
+    if (vcount >= 160 || !(*(vu16*)0x04000004 & 2))
+        return;
+    for (int channel = 0; channel < 4; channel++)
+    {
+        if (!(flags & DMA_FLAG_HBLANK(channel)))
+            continue;
+        if (sHBlankDmaLastLine[channel] == (int)vcount)
+            continue;
+        if (dma_state.channels[channel].curSrc >= 0x08000000)
+            continue; // would need the sd card, which is what is being waited for
+        dma_dmaTransfer(channel);
+    }
 }
 
 ITCM_CODE static u32 translateAddress(u32 address)

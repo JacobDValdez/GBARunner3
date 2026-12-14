@@ -9,6 +9,7 @@
 #include "Cpsr.h"
 #include "VirtualMachine/VMNestedIrq.h"
 #include "FsIpc.h"
+#include "Peripherals/DmaTransfer.h"
 
 [[gnu::section(".ewram.bss")]]
 alignas(32) static fs_ipc_cmd_t sIpcCommand;
@@ -78,6 +79,11 @@ u32 fs_waitForCompletion(FsWaitToken* waitToken, bool keepIrqsDisabled)
                 currentWaitToken->transactionComplete = true;
                 sCurrentWaitToken = nullptr;
                 break;
+            }
+            if (irqs & 0x80)
+            {
+                // irqs were already disabled by the caller, so the hblank irq will not come
+                dma_pollHBlankDma();
             }
             arm_restoreIrqs(irqs);
         }

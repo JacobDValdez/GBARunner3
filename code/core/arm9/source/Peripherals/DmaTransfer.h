@@ -27,6 +27,10 @@ extern "C" {
 
 void dma_init(void);
 
+/// @brief Performs pending hblank dma transfers by polling. To be used while waiting
+///        with irqs disabled for longer than a scanline, for example for an sd read.
+void dma_pollHBlankDma(void);
+
 #ifdef __cplusplus
 }
 #endif
