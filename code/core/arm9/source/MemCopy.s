@@ -13,18 +13,28 @@ arm_func mem_copy32
     stmhsia r1!, {r3-r8,r12,lr}
     bhi 1b
     popeq {r4-r8,pc}
-    add r2, r2, #0x20
-2:
-    ldr r3, [r0], #4
-    subs r2, r2, #4
-    str r3, [r1], #4
-    bne 2b
+    // The failed subtraction preserves the remainder in the low five bits.
+    // Use word bursts for the aligned tail and touch only the requested bytes.
+    tst r2, #16
+    ldmneia r0!, {r3-r6}
+    stmneia r1!, {r3-r6}
+    tst r2, #8
+    ldmneia r0!, {r3-r4}
+    stmneia r1!, {r3-r4}
+    tst r2, #4
+    ldrne r3, [r0], #4
+    strne r3, [r1], #4
+    tst r2, #2
+    ldrneh r3, [r0]
+    strneh r3, [r1]
     pop {r4-r8,pc}
 
 // r0 = src (16 bit aligned)
 // r1 = dst (16 bit aligned)
 // r2 = byte count (multiple of 2)
 arm_func mem_copy16
+    cmp r2, #0
+    bxeq lr
     // cases
     // - both are 32 bit aligned
     // - src 16 bit aligned, dst 32 bit aligned
@@ -35,7 +45,7 @@ arm_func mem_copy16
     orrne r12, r12, #1
     ldr pc, [pc, r12, lsl #2]
     nop
-    .word copy16_src32_dst32
+    .word mem_copy32
     .word copy16_src16_dst32
     .word copy16_src32_dst16
     .word copy16_src16_dst16
@@ -46,22 +56,7 @@ copy16_src16_dst16:
     strh r12, [r1], #2
     bxeq lr
 
-copy16_src32_dst32:
-    push {r4-r8,lr}
-1:
-    subs r2, r2, #0x20
-    ldmhsia r0!, {r3-r8,r12,lr}
-    stmhsia r1!, {r3-r8,r12,lr}
-    bhi 1b
-    popeq {r4-r8,pc}
-    add r2, r2, #0x20
-2:
-    ldrh r3, [r0], #2
-    subs r2, r2, #2
-    strh r3, [r1], #2
-    bne 2b
-    pop {r4-r8,pc}
-
+    b mem_copy32
 
 copy16_src16_dst32:
     ldrh r12, [r0], #2
