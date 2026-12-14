@@ -69,6 +69,10 @@ void sdc_init(void);
 /// @param blockCount The number of extended blocks to use. Clamped to SDC_EXT_MAX_BLOCK_COUNT.
 void sdc_enableExtendedCache(u32 blockCount);
 
+/// Warm contiguous ROM pages in unused DSi slots before the VM starts.
+/// Existing mappings, including permanent patches, take precedence.
+bool sdc_prefetchRange(u32 firstBlock, u32 blockCount);
+
 #ifdef __cplusplus
 }
 #endif

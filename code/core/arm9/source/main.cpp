@@ -356,6 +356,34 @@ static void setupEWramDataCache()
     mpu_setRegionDataBufferability(MPU_REGION_GBA_EWRAM, false);
 }
 
+// Chain of Memories (USA, revision 0). Each pair is a 4 KiB ROM page
+// and a run length sampled from the Halloween Town graphics transfer queue.
+// These are normal evictable slots, so other areas can reclaim the space.
+static void prefetchBattleGraphics()
+{
+    if (gRomHeader.gameCode != GAMECODE("B8CE") || gRomHeader.softwareVersion != 0 ||
+        f_size(&gFile) != 32 * 1024 * 1024)
+        return;
+
+    struct PageRange { u16 first; u16 count; };
+    static constexpr PageRange ranges[] = {
+        {0x0875, 3}, {0x08A6, 5}, {0x08C5, 1}, {0x08C7, 5}, {0x08E0, 4},
+        {0x08E5, 3}, {0x08EA, 5}, {0x08F0, 2}, {0x08FC, 2}, {0x091C, 2},
+        {0x0957, 1}, {0x095F, 2}, {0x0ABB, 25}, {0x0B16, 17}, {0x0C94, 5},
+        {0x0CC8, 2}, {0x0CD3, 5}, {0x0CE9, 15}, {0x0D29, 4}, {0x0D33, 4},
+        {0x0DA0, 5}, {0x0DA9, 42}, {0x0DFD, 4}, {0x0EF6, 2}, {0x0F03, 2},
+        {0x0F06, 3}, {0x0F0B, 3}, {0x0F13, 3}, {0x0F21, 5}, {0x0F29, 2},
+        {0x1045, 2}, {0x1048, 2}, {0x104C, 4}, {0x1051, 1}, {0x1059, 2},
+        {0x105E, 2}, {0x109A, 1}, {0x109D, 1}, {0x109F, 3}, {0x13FB, 1},
+        {0x176E, 1}, {0x1871, 2}, {0x18A4, 2}, {0x18F5, 2},
+    };
+    for (const auto& range : ranges)
+    {
+        if (!sdc_prefetchRange(range.first, range.count))
+            break;
+    }
+}
+
 static void setupExtendedSdCache()
 {
     const auto& runSettings = gAppSettingsService.GetAppSettings().runSettings;
@@ -383,6 +411,7 @@ static void setupExtendedSdCache()
     }
 
     sdc_enableExtendedCache(SDC_EXT_MAX_BLOCK_COUNT);
+    prefetchBattleGraphics();
     gLogger->Log(LogLevel::Debug, "Extended sd cache enabled\n");
 }
 

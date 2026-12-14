@@ -351,3 +351,50 @@ void sdc_enableExtendedCache(u32 blockCount)
 
     sExtBlockCount = blockCount;
 }
+
+bool sdc_prefetchRange(u32 firstBlock, u32 blockCount)
+{
+    if (firstBlock >= SDC_ROM_BLOCK_COUNT || blockCount > SDC_ROM_BLOCK_COUNT - firstBlock ||
+        firstBlock + blockCount > f_size(&gFile) / SDC_BLOCK_SIZE)
+    {
+        return false;
+    }
+
+    u32 end = firstBlock + blockCount;
+    while (firstBlock < end)
+    {
+        if (sdc_romBlockToCacheBlock[firstBlock])
+        {
+            firstBlock++;
+            continue;
+        }
+        if (sNextExtendedBlock >= sExtBlockCount)
+            return false;
+
+        u32 count = 1;
+        while (firstBlock + count < end && count < sExtBlockCount - sNextExtendedBlock &&
+               !sdc_romBlockToCacheBlock[firstBlock + count])
+        {
+            count++;
+        }
+
+        // Let FatFs handle fragmented files. Publish pages only after a full read.
+        u32 slot = SDC_BLOCK_COUNT + sNextExtendedBlock;
+        UINT bytes = count * SDC_BLOCK_SIZE;
+        UINT bytesRead;
+        if (f_lseek(&gFile, firstBlock * SDC_BLOCK_SIZE) != FR_OK ||
+            f_read(&gFile, getCacheBlockData(slot), bytes, &bytesRead) != FR_OK ||
+            bytesRead != bytes)
+        {
+            return false;
+        }
+        for (u32 i = 0; i < count; i++)
+        {
+            sCacheBlockToRomBlock[slot + i] = firstBlock + i;
+            sdc_romBlockToCacheBlock[firstBlock + i] = getCacheBlockData(slot + i);
+        }
+        sNextExtendedBlock += count;
+        firstBlock += count;
+    }
+    return true;
+}
